@@ -13,31 +13,31 @@ from src.bemt import (
 from src.dynamics import (
     dynamics
 )
-from src.creategeometry import (
-    create_geometry
-)
+# from src.creategeometry import (
+#     create_geometry
+# )
 from src.optimiser import (
     propeller_optimiser
 )
 
 """ GENERAL PROPERTIES """
-N_spanwise = 20
-N_chordwise = 20
-chordwise_interpolation = 'cubic_spline'
-# chordwise_interpolation = 'linear'
+N_spanwise = 40
+N_chordwise = 40
+# chordwise_interpolation = 'cubic_spline'
+chordwise_interpolation = 'linear'
 simple_polars = False
-viscous = False
-optimisation = True
-geometry = True
+viscous = True
+optimisation = False
+geometry = False
 approx_curves = False
 N_U = 100
-N_W = 50
+N_W = 70
 
 """ GEOMETRICAL PROPERTIES """
-filename = "simple_prop.csv"
-R = 0.075
-N_b = 3
-r_R_0 = 0.2
+filename = "ATRT.csv"
+R = 0.342
+N_b = 4
+r_R_0 = 0.065
 turbine_airfoil = False
 enforce_te_thickness = False
 min_te_thickness = 1e-3
@@ -47,17 +47,17 @@ left_handed = False
 """ FLUID PROPERTIES """
 altitude = 0                            # m
 atmo_data = Atmosphere(altitude)
-# rho = atmo_data.density[0]              # kg/m^3 (air)
-# c_sound = atmo_data.speed_of_sound[0]   # m/s (air)
-# mu = atmo_data.dynamic_viscosity[0]     # Pa s (air)
-mu = 1.0518e-3                        # Pa s (water)
-rho = 1000                            # kg/m^3 (water)
-c_sound = 1482                        # m/s (water)
+rho = atmo_data.density[0]              # kg/m^3 (air)
+c_sound = atmo_data.speed_of_sound[0]   # m/s (air)
+mu = atmo_data.dynamic_viscosity[0]     # Pa s (air)
+# mu = 1.0518e-3                        # Pa s (water)
+# rho = 1000                            # kg/m^3 (water)
+# c_sound = 1482                        # m/s (water)
 
 """ XFOIL PROPERTIES """
-N_crit = 3
-alpha_min = -15
-alpha_max = 15
+N_crit = 9
+alpha_min = -5
+alpha_max = 5
 dalpha = 1
 
 """ MATERIAL PROPERTIES """
@@ -66,9 +66,9 @@ permissible_stress = 56.6*9.81/0.004**2     # N/m^2
 # source: https://www.mytechfun.com/pla/prusa
 
 """ OPERATIONAL PROPERTIES """
-Omega = 1500/60*2*np.pi     # rad/s angular velocity
-V = 2.5                       # m/s inflow velocity at infinity
-feather = 0                 # degrees
+Omega = 4200/60*2*np.pi     # rad/s angular velocity
+V = 5.0                       # m/s inflow velocity at infinity
+feather = 14                 # degrees
 #design_value = 66
 design_value = 400
 mode = 'power'
@@ -96,37 +96,48 @@ else:
 if optimisation:
     propeller_optimiser(prop, aero_analysis, mode, design_value)
 aero_analysis.chord = prop.c
-aero_analysis.pitch = prop.pitch
+if optimisation:
+    aero_analysis.pitch = prop.pitch
+else:
+    aero_analysis.pitch = prop.pitch + np.radians(feather)
 aero_analysis.method_ning()
 
 dyn_analysis = dynamics(prop, aero_analysis, rho_m)
 max_stress = np.max(dyn_analysis.normal_stress)
 
 sigma = np.trapezoid(prop.c, prop.r)*prop.N_b/(np.pi*prop.R**2)
-print(f"Solidity: {sigma*100:.3f} %")
 thrust = np.trapezoid(aero_analysis.dTdr, prop.r)
-print(f"Thrust: {thrust:.3f} N")
 torque = np.trapezoid(aero_analysis.dDdr*prop.r, prop.r)
-print(f"Torque: {torque:.3f} Nm")
 power = torque*Omega
-print(f"Power: {power:.3f} W")
 C_T = thrust/(rho*np.pi*prop.R**4*Omega**2)
 C_T_uiuc = thrust/(rho*n**2*(2*prop.R)**4)
-print(f"Thrust Coefficient: {C_T:.3f}")
-print(f"UIUC Thrust Coefficient: {C_T_uiuc:.3f}")
 C_P = power/(rho*np.pi*prop.R**5*Omega**3)
 C_P_uiuc = power/(rho*n**3*(2*prop.R)**5)
-print(f"Power Coefficient: {C_P:.3f}")
-print(f"UIUC Power Coefficient: {C_P_uiuc:.3f}")
-print(f"UIUC eta: {C_T_uiuc*J/C_P_uiuc:.3f}")
 FoM = C_T**(1.5)/(C_P*2**0.5)
-print(f"Figure of Merit: {FoM:.3f}")
-print(f"Maximum Tension: {np.max(dyn_analysis.tension):.3f} N")
-print(f"Maximum Stress: {max_stress:.3f} N/m^2")
-print(f"Permissible Stress: {permissible_stress:.3f} N/m^2")
-print(f"Safety Factor: {permissible_stress/max_stress:.3f}")
-print(f"Maximum Shear: {np.max(dyn_analysis.shear):.3f} N")
-print(f"Maximum Shear Stress: {np.max(dyn_analysis.shear_stress):.3f} N/m^2")
+performance_lines = [
+    f"RPM: {n*60:.1f}",
+    f"V: {V:.3f} m/s",
+    f"Solidity: {sigma*100:.3f} %",
+    f"Thrust: {thrust:.3f} N",
+    f"Torque: {torque:.3f} Nm",
+    f"Power: {power:.3f} W",
+    f"Thrust Coefficient: {C_T:.3f}",
+    f"UIUC Thrust Coefficient: {C_T_uiuc:.3f}",
+    f"Power Coefficient: {C_P:.3f}",
+    f"UIUC Power Coefficient: {C_P_uiuc:.3f}",
+    f"UIUC eta: {C_T_uiuc*J/C_P_uiuc:.3f}",
+    f"Figure of Merit: {FoM:.3f}",
+    f"Maximum Tension: {np.max(dyn_analysis.tension):.3f} N",
+    f"Maximum Stress: {max_stress:.3f} N/m^2",
+    f"Permissible Stress: {permissible_stress:.3f} N/m^2",
+    f"Safety Factor: {permissible_stress/max_stress:.3f}",
+    f"Maximum Shear: {np.max(dyn_analysis.shear):.3f} N",
+    f"Maximum Shear Stress: {np.max(dyn_analysis.shear_stress):.3f} N/m^2",
+]
+performance_text = "\n".join(performance_lines) + "\n"
+print(performance_text, end="")
+with open("output/performance.txt", "w", encoding="utf-8") as performance_file:
+    performance_file.write(performance_text)
 
 fig = plt.figure(figsize=(16, 9))
 for idx in range(N_spanwise):

@@ -1,0 +1,18 @@
+RPM: 4200.0
+V: 5.000 m/s
+Solidity: 11.139 %
+Thrust: 129.191 N
+Torque: 6.120 Nm
+Power: 2691.543 W
+Thrust Coefficient: 0.013
+UIUC Thrust Coefficient: 0.098
+Power Coefficient: 0.002
+UIUC Power Coefficient: 0.043
+UIUC eta: 0.240
+Figure of Merit: 0.575
+Maximum Tension: 1136.102 N
+Maximum Stress: 13518250.749 N/m^2
+Permissible Stress: 34702875.000 N/m^2
+Safety Factor: 2.567
+Maximum Shear: 32.846 N
+Maximum Shear Stress: 390826.725 N/m^2

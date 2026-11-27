@@ -139,7 +139,7 @@ QUIT
                     print(f"xfoil stdout for {af_file}: {stdout[:200]}")
 
                 if os.path.exists(f"{output_file}.polar"):
-                    print(f"✓ Generated polar for {af_file}")
+                    print(f"[OK] Generated polar for {af_file}")
 
                     # Parse polar file
                     try:
@@ -169,11 +169,11 @@ QUIT
                         polar_array = np.column_stack((alpha, cl, cd))
                         self.af_polars[idx_r] = polar_array
 
-                        print(f"  → Stored polar data for {af_name}")
+                        print(f"  Stored polar data for {af_name}")
                     except Exception as e:
-                        print(f"  → Error parsing polar file: {e}")
+                        print(f"  Error parsing polar file: {e}")
                 else:
-                    print(f"✗ No polar file created for {af_file}")
+                    print(f"[ERROR] No polar file created for {af_file}")
 
             except subprocess.TimeoutExpired:
                 process.kill()

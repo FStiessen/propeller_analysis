@@ -9,7 +9,7 @@ class dynamics:
         self.r = propeller.r
         self.Omega = analysis.Omega
         self.areas = propeller.areas*propeller.c**2
-        self.m = propeller.areas*rho_m
+        self.m = self.areas*rho_m
 
         self.balance_blade()
 
