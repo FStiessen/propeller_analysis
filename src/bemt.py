@@ -316,8 +316,11 @@ QUIT
 
             cl = np.interp(alpha, alpha_raw, cl_raw)
             cd = np.interp(alpha, alpha_raw, cd_raw)
+            c_n = cl*np.cos(phi) - cd*np.sin(phi)
+            if np.isnan(c_n):
+                c_n = 0
 
-            return cl*np.cos(phi) - cd*np.sin(phi)
+            return c_n
 
         def c_t_fun(phi, i):
             alpha = alpha_fun(phi, i)
@@ -327,8 +330,11 @@ QUIT
 
             cl = np.interp(alpha, alpha_raw, cl_raw)
             cd = np.interp(alpha, alpha_raw, cd_raw)
+            c_t = cl*np.sin(phi) + cd*np.cos(phi)
+            if np.isnan(c_t):
+                c_t = 0
 
-            return cl*np.sin(phi) + cd*np.cos(phi)
+            return c_t
 
         def F_fun(phi, i):
             f_tip = self.N_b/2*(self.R - self.r[i])/(self.r[i]*abs(np.sin(phi)))

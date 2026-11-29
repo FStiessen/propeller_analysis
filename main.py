@@ -16,9 +16,6 @@ from src.dynamics import (
 # from src.creategeometry import (
 #     create_geometry
 # )
-from src.optimiser import (
-    propeller_optimiser
-)
 
 """ GENERAL PROPERTIES """
 N_spanwise = 40
@@ -27,17 +24,12 @@ N_chordwise = 40
 chordwise_interpolation = 'linear'
 simple_polars = False
 viscous = True
-optimisation = False
-geometry = False
-approx_curves = False
-N_U = 100
-N_W = 70
 
 """ GEOMETRICAL PROPERTIES """
 filename = "ATRT.csv"
 R = 0.342
 N_b = 4
-r_R_0 = 0.065
+r_R_0 = 0.064327485
 turbine_airfoil = False
 enforce_te_thickness = False
 min_te_thickness = 1e-3
@@ -50,28 +42,23 @@ atmo_data = Atmosphere(altitude)
 rho = atmo_data.density[0]              # kg/m^3 (air)
 c_sound = atmo_data.speed_of_sound[0]   # m/s (air)
 mu = atmo_data.dynamic_viscosity[0]     # Pa s (air)
-# mu = 1.0518e-3                        # Pa s (water)
-# rho = 1000                            # kg/m^3 (water)
-# c_sound = 1482                        # m/s (water)
 
 """ XFOIL PROPERTIES """
-N_crit = 9
-alpha_min = -5
-alpha_max = 5
+N_crit = 6
+# Tu = 0.10
+# N_crit = -8.43 - 2.4*np.log(Tu)
+# print(f"N_crit: {N_crit:.3f}")
+alpha_min = -4
+alpha_max = 4
 dalpha = 1
 
 """ MATERIAL PROPERTIES """
-rho_m = 1200                                # kg/m^3
-permissible_stress = 56.6*9.81/0.004**2     # N/m^2
-# source: https://www.mytechfun.com/pla/prusa
+rho_m = 600                                # kg/m^3
 
 """ OPERATIONAL PROPERTIES """
 Omega = 4200/60*2*np.pi     # rad/s angular velocity
 V = 5.0                       # m/s inflow velocity at infinity
-feather = 14                 # degrees
-#design_value = 66
-design_value = 400
-mode = 'power'
+feather = 15                 # degrees
 
 n = Omega/(2*np.pi)         # rps
 J = V/(n*2*R)               # advance ratio
@@ -93,52 +80,7 @@ else:
         alpha_min, alpha_max, dalpha, N_crit, turbine_airfoil, viscous
         )
 
-if optimisation:
-    propeller_optimiser(prop, aero_analysis, mode, design_value)
-aero_analysis.chord = prop.c
-if optimisation:
-    aero_analysis.pitch = prop.pitch
-else:
-    aero_analysis.pitch = prop.pitch + np.radians(feather)
-aero_analysis.method_ning()
-
-dyn_analysis = dynamics(prop, aero_analysis, rho_m)
-max_stress = np.max(dyn_analysis.normal_stress)
-
-sigma = np.trapezoid(prop.c, prop.r)*prop.N_b/(np.pi*prop.R**2)
-thrust = np.trapezoid(aero_analysis.dTdr, prop.r)
-torque = np.trapezoid(aero_analysis.dDdr*prop.r, prop.r)
-power = torque*Omega
-C_T = thrust/(rho*np.pi*prop.R**4*Omega**2)
-C_T_uiuc = thrust/(rho*n**2*(2*prop.R)**4)
-C_P = power/(rho*np.pi*prop.R**5*Omega**3)
-C_P_uiuc = power/(rho*n**3*(2*prop.R)**5)
-FoM = C_T**(1.5)/(C_P*2**0.5)
-performance_lines = [
-    f"RPM: {n*60:.1f}",
-    f"V: {V:.3f} m/s",
-    f"Solidity: {sigma*100:.3f} %",
-    f"Thrust: {thrust:.3f} N",
-    f"Torque: {torque:.3f} Nm",
-    f"Power: {power:.3f} W",
-    f"Thrust Coefficient: {C_T:.3f}",
-    f"UIUC Thrust Coefficient: {C_T_uiuc:.3f}",
-    f"Power Coefficient: {C_P:.3f}",
-    f"UIUC Power Coefficient: {C_P_uiuc:.3f}",
-    f"UIUC eta: {C_T_uiuc*J/C_P_uiuc:.3f}",
-    f"Figure of Merit: {FoM:.3f}",
-    f"Maximum Tension: {np.max(dyn_analysis.tension):.3f} N",
-    f"Maximum Stress: {max_stress:.3f} N/m^2",
-    f"Permissible Stress: {permissible_stress:.3f} N/m^2",
-    f"Safety Factor: {permissible_stress/max_stress:.3f}",
-    f"Maximum Shear: {np.max(dyn_analysis.shear):.3f} N",
-    f"Maximum Shear Stress: {np.max(dyn_analysis.shear_stress):.3f} N/m^2",
-]
-performance_text = "\n".join(performance_lines) + "\n"
-print(performance_text, end="")
-with open("output/performance.txt", "w", encoding="utf-8") as performance_file:
-    performance_file.write(performance_text)
-
+# airfoil plots
 fig = plt.figure(figsize=(16, 9))
 for idx in range(N_spanwise):
     data = prop.af_r[idx]
@@ -150,6 +92,7 @@ plt.axis('equal')
 fig.savefig("output/airfoils.svg", format="svg",
             transparent=True, bbox_inches='tight')
 
+# lift coefficient plot
 fig = plt.figure(figsize=(16, 9))
 for idx in range(N_spanwise):
     data = aero_analysis.af_polars_extrap[idx]
@@ -161,6 +104,7 @@ plt.xlim(-90, 90)
 fig.savefig("output/Cl.svg", format="svg",
             transparent=True, bbox_inches='tight')
 
+# drag coefficient plot
 fig = plt.figure(figsize=(16, 9))
 for idx in range(N_spanwise):
     data = aero_analysis.af_polars_extrap[idx]
@@ -172,6 +116,46 @@ plt.xlim(-90, 90)
 fig.savefig("output/Cd.svg", format="svg",
             transparent=True, bbox_inches='tight')
 
+aero_analysis.chord = prop.c
+aero_analysis.pitch = prop.pitch + np.radians(feather)
+aero_analysis.method_ning()
+
+dyn_analysis = dynamics(prop, aero_analysis, rho_m)
+
+sigma = np.trapezoid(prop.c, prop.r)*prop.N_b/(np.pi*prop.R**2)
+thrust = np.trapezoid(aero_analysis.dTdr, prop.r)
+torque = np.trapezoid(aero_analysis.dDdr*prop.r, prop.r)
+power = torque*Omega
+C_T = thrust/(rho*np.pi*prop.R**4*Omega**2)
+C_P = power/(rho*np.pi*prop.R**5*Omega**3)
+if V == 0:
+    FoM = C_T**(1.5)/(C_P*2**0.5)
+    efficiency_line = f"Figure of Merit: {FoM:.3f}"
+else:
+    eta = thrust*V/power
+    efficiency_line = f"Propulsive Efficiency: {eta*100:.3f} %"
+performance_lines = [
+    f"RPM: {n*60:.1f}",
+    f"V: {V:.3f} m/s",
+    f"Solidity: {sigma*100:.3f} %",
+    f"Thrust: {thrust:.3f} N",
+    f"Torque: {torque:.3f} Nm",
+    f"Power: {power:.3f} W",
+    f"Thrust Coefficient: {C_T:.3e}",
+    f"Power Coefficient: {C_P:.3e}",
+    efficiency_line,
+    f"Root Axial Force: {dyn_analysis.tension[0]:.3f} N",
+    f"Root Shear Force in Flap Direction: {dyn_analysis.shear_flap[0]:.3f} N",
+    f"Root Shear Force in Lag Direction: {dyn_analysis.shear_lag[0]:.3f} N",
+    f"Root Bending Moment in Flap Direction: {dyn_analysis.moment_flap[0]:.3f} Nm",
+    f"Root Bending Moment in Lag Direction: {dyn_analysis.moment_lag[0]:.3f} Nm"
+]
+performance_text = "\n".join(performance_lines) + "\n"
+print(performance_text, end="")
+with open("output/performance.txt", "w", encoding="utf-8") as performance_file:
+    performance_file.write(performance_text)
+
+# chord plot
 fig = plt.figure(figsize=(16, 9))
 plt.plot(prop.r, prop.c, linestyle='-', marker='x')
 plt.xlabel(r"$r (m)$")
@@ -180,6 +164,7 @@ plt.grid(True)
 fig.savefig("output/chord_distribution.svg", format="svg",
             transparent=True, bbox_inches='tight')
 
+# pitch plot
 fig = plt.figure(figsize=(16, 9))
 plt.plot(prop.r, np.rad2deg(prop.pitch), linestyle='-', marker='x')
 plt.xlabel(r"$r (m)$")
@@ -188,6 +173,7 @@ plt.grid(True)
 fig.savefig("output/pitch_distribution.svg", format="svg",
             transparent=True, bbox_inches='tight')
 
+# thrust plot
 fig = plt.figure(figsize=(16, 9))
 plt.plot(prop.r, aero_analysis.dTdr, linestyle='-', marker='x')
 plt.xlabel(r"$r (m)$")
@@ -197,7 +183,7 @@ plt.title('Thrust Distribution')
 fig.savefig("output/thrust_distribution.svg", format="svg",
             transparent=True, bbox_inches='tight')
 
-
+# drag plot
 fig = plt.figure(figsize=(16, 9))
 plt.plot(prop.r, aero_analysis.dDdr, linestyle='-', marker='x')
 plt.xlabel(r"$r$ (m)")
@@ -207,6 +193,7 @@ plt.title('Drag Distribution')
 fig.savefig("output/drag_distribution.svg", format="svg",
             transparent=True, bbox_inches='tight')
 
+# angle of attack plot
 fig = plt.figure(figsize=(16, 9))
 plt.plot(prop.r, np.rad2deg(aero_analysis.alpha_sol), linestyle='-', marker='x')
 plt.xlabel(r"$r$ (m)")
@@ -215,24 +202,7 @@ plt.grid(True)
 fig.savefig("output/alpha_distribution.svg", format="svg",
             transparent=True, bbox_inches='tight')
 
-fig = plt.figure(figsize=(16, 9))
-plt.plot(dyn_analysis.x_blade, dyn_analysis.y_blade, linestyle='-', marker='x')
-plt.xlabel(r"$x$ (m)")
-plt.ylabel(r"$y$ (m)")
-plt.grid(True)
-plt.axis('equal')
-fig.savefig("output/blade_geometry_1.svg", format="svg",
-            transparent=True, bbox_inches='tight')
-
-fig = plt.figure(figsize=(16, 9))
-plt.plot(dyn_analysis.x_blade, dyn_analysis.z_blade, linestyle='-', marker='x')
-plt.xlabel(r"$x$ (m)")
-plt.ylabel(r"$z$ (m)")
-plt.grid(True)
-plt.axis('equal')
-fig.savefig("output/blade_geometry_2.svg", format="svg",
-            transparent=True, bbox_inches='tight')
-
+# tension plot
 fig = plt.figure(figsize=(16, 9))
 plt.plot(prop.r, dyn_analysis.tension, linestyle='-', marker='x')
 plt.xlabel(r"$r$ (m)")
@@ -241,32 +211,38 @@ plt.grid(True)
 fig.savefig("output/tension.svg", format="svg",
             transparent=True, bbox_inches='tight')
 
+# flap shear force plot
 fig = plt.figure(figsize=(16, 9))
-plt.plot(prop.r, dyn_analysis.normal_stress, linestyle='-', marker='x')
+plt.plot(prop.r, dyn_analysis.shear_flap, linestyle='-', marker='x')
 plt.xlabel(r"$r$ (m)")
-plt.ylabel(r"$normal stress$ (N/m^2)")
+plt.ylabel(r"$flap shear force$ (N)")
 plt.grid(True)
-fig.savefig("output/normal_stress.svg", format="svg",
+fig.savefig("output/shear_flap.svg", format="svg",
             transparent=True, bbox_inches='tight')
 
+# lag shear force plot
 fig = plt.figure(figsize=(16, 9))
-plt.plot(prop.r, dyn_analysis.shear, linestyle='-', marker='x')
+plt.plot(prop.r, dyn_analysis.shear_lag, linestyle='-', marker='x')
 plt.xlabel(r"$r$ (m)")
-plt.ylabel(r"$shear$ (N)")
+plt.ylabel(r"$lag shear force$ (N)")
 plt.grid(True)
-fig.savefig("output/shear.svg", format="svg",
+fig.savefig("output/shear_lag.svg", format="svg",
             transparent=True, bbox_inches='tight')
 
+# flap moment plot
 fig = plt.figure(figsize=(16, 9))
-plt.plot(prop.r, dyn_analysis.shear_stress, linestyle='-', marker='x')
+plt.plot(prop.r, dyn_analysis.moment_flap, linestyle='-', marker='x')
 plt.xlabel(r"$r$ (m)")
-plt.ylabel(r"$shear stress$ (N/m^2)")
+plt.ylabel(r"$blade bending moment in flap direction$ (Nm)")
 plt.grid(True)
-fig.savefig("output/shear_stress.svg", format="svg",
+fig.savefig("output/moment_flap.svg", format="svg",
             transparent=True, bbox_inches='tight')
 
-if geometry:
-    create_geometry(
-        prop, dyn_analysis, N_U, N_W, left_handed,
-        round_te, approximate_curves=approx_curves
-        )
+# lag moment plot
+fig = plt.figure(figsize=(16, 9))
+plt.plot(prop.r, dyn_analysis.moment_lag, linestyle='-', marker='x')
+plt.xlabel(r"$r$ (m)")
+plt.ylabel(r"$blade bending moment in lag direction$ (Nm)")
+plt.grid(True)
+fig.savefig("output/moment_lag.svg", format="svg",
+            transparent=True, bbox_inches='tight')

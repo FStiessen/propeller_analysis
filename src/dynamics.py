@@ -10,24 +10,24 @@ class dynamics:
         self.Omega = analysis.Omega
         self.areas = propeller.areas*propeller.c**2
         self.m = self.areas*rho_m
-
-        self.balance_blade()
-
-    def balance_blade(self):
         f = self.m*self.Omega**2*self.r
-        dphidr = self.p_t/(f*self.r)
-        dzdr = self.p_n/f
-        phi_blade = cumulative_trapezoid(dphidr, self.r, initial=0)
-        self.z_blade = cumulative_trapezoid(dzdr, self.r, initial=0)
+
+        # flap moment and shear
+        load_per_blade = analysis.dTdr/propeller.N_b  # N/m
+        self.shear_flap = -cumulative_trapezoid(
+            load_per_blade[::-1], propeller.r[::-1], initial=0
+        )[::-1]  # N
+        self.moment_flap = -cumulative_trapezoid(
+            self.shear_flap[::-1], propeller.r[::-1], initial=0
+        )[::-1]  # Nm
+        # lag moment and shear
+        load_per_blade = analysis.dDdr/propeller.N_b  # N/m
+        self.shear_lag = -cumulative_trapezoid(
+            load_per_blade[::-1], propeller.r[::-1], initial=0
+        )[::-1]  # N
+        self.moment_lag = -cumulative_trapezoid(
+            self.shear_lag[::-1], propeller.r[::-1], initial=0
+        )[::-1]  # Nm
+        # axial force
         self.tension = -cumulative_trapezoid(f[::-1], self.r[::-1],
                                              initial=0)[::-1]
-        self.normal_stress = self.tension/self.areas
-        self.shear_n = -cumulative_trapezoid(self.p_n[::-1], self.r[::-1],
-                                             initial=0)[::-1]
-        self.shear_t = -cumulative_trapezoid(self.p_t[::-1], self.r[::-1],
-                                             initial=0)[::-1]
-        self.shear = (self.shear_n**2 + self.shear_t**2)**0.5
-        self.shear_stress = self.shear/self.areas
-
-        self.x_blade = self.r*np.cos(phi_blade)
-        self.y_blade = -self.r*np.sin(phi_blade)
