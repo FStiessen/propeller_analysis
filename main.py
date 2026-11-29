@@ -13,35 +13,30 @@ from src.bemt import (
 from src.dynamics import (
     dynamics
 )
-# from src.creategeometry import (
-#     create_geometry
-# )
 
 """ GENERAL PROPERTIES """
-N_spanwise = 30
-N_chordwise = 40
+N_spanwise = 30                         # number of spanwise stations
+N_chordwise = 40                        # number of chordwise elements in XFoil
 # chordwise_interpolation = 'cubic_spline'
-chordwise_interpolation = 'linear'
-simple_polars = False
-viscous = True
+chordwise_interpolation = 'linear'      # type of chordwise airfoil profile interpolation
+simple_polars = False                   # switch to use simple polars instead of XFoil
+viscous = True                          # switch to use viscous or inviscid polars in XFoil
 
 """ GEOMETRICAL PROPERTIES """
-filename = "ATRT.csv"
-R = 0.342
-N_b = 4
-r_R_0 = 0.064327485
-turbine_airfoil = False
-enforce_te_thickness = False
-min_te_thickness = 1e-3
-round_te = False
-left_handed = False
+filename = "ATRT.csv"                   # propeller geometry filename
+R = 0.342                               # (m) propeller radius
+N_b = 4                                 # number of blades
+r_R_0 = 0.064327485                     # dimensionless radius where aerodynamic analysis starts (r/R)
+turbine_airfoil = False                 # switch to use turbine airfoil profiles
+enforce_te_thickness = False            # switch to enforce minimum trailing edge thickness
+min_te_thickness = 1e-3                 # (m) minimum trailing edge thickness
 
 """ FLUID PROPERTIES """
-altitude = 0                            # m
+altitude = 0                            # (m) altitude for atmosphere properties
 atmo_data = Atmosphere(altitude)
-rho = atmo_data.density[0]              # kg/m^3 (air)
-c_sound = atmo_data.speed_of_sound[0]   # m/s (air)
-mu = atmo_data.dynamic_viscosity[0]     # Pa s (air)
+rho = atmo_data.density[0]              # (kg/m^3) density of air
+c_sound = atmo_data.speed_of_sound[0]   # (m/s) speed of sound in air
+mu = atmo_data.dynamic_viscosity[0]     # (Pas) dynamic viscosity of air
 
 """ XFOIL PROPERTIES """
 N_crit = 9
@@ -53,18 +48,15 @@ alpha_max = 10
 dalpha = 0.5
 
 """ MATERIAL PROPERTIES """
-rho_m = 600                                # kg/m^3
+rho_m = 600                             # (kg/m^3) density of material
 
 """ OPERATIONAL PROPERTIES """
-Omega = 4200/60*2*np.pi     # rad/s angular velocity
-V = 0.0                       # m/s inflow velocity at infinity
-feather = 8                 # degrees
-
-n = Omega/(2*np.pi)         # rps
-J = V/(n*2*R)               # advance ratio
-# V = J*n*2*R                    # m/s inflow velocity at infinity
+Omega = 4200/60*2*np.pi                 # (rad/s) angular velocity
+V = 5.0                                 # (m/s) inflow velocity at infinity
+feather = 8                             # (degrees) feathering angle
 
 """ CALCULATION """
+n = Omega/(2*np.pi)
 prop = propeller(R, N_b, f"input/{filename}")
 prop.discretise(
     r_R_0,
