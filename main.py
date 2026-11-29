@@ -18,7 +18,7 @@ from src.dynamics import (
 # )
 
 """ GENERAL PROPERTIES """
-N_spanwise = 40
+N_spanwise = 30
 N_chordwise = 40
 # chordwise_interpolation = 'cubic_spline'
 chordwise_interpolation = 'linear'
@@ -44,21 +44,21 @@ c_sound = atmo_data.speed_of_sound[0]   # m/s (air)
 mu = atmo_data.dynamic_viscosity[0]     # Pa s (air)
 
 """ XFOIL PROPERTIES """
-N_crit = 6
+N_crit = 9
 # Tu = 0.10
 # N_crit = -8.43 - 2.4*np.log(Tu)
 # print(f"N_crit: {N_crit:.3f}")
 alpha_min = -4
-alpha_max = 4
-dalpha = 1
+alpha_max = 10
+dalpha = 0.5
 
 """ MATERIAL PROPERTIES """
 rho_m = 600                                # kg/m^3
 
 """ OPERATIONAL PROPERTIES """
 Omega = 4200/60*2*np.pi     # rad/s angular velocity
-V = 5.0                       # m/s inflow velocity at infinity
-feather = 15                 # degrees
+V = 0.0                       # m/s inflow velocity at infinity
+feather = 8                 # degrees
 
 n = Omega/(2*np.pi)         # rps
 J = V/(n*2*R)               # advance ratio
@@ -74,7 +74,7 @@ prop.discretise(
     )
 aero_analysis = bemt(prop, V, Omega, feather, mu, rho, c_sound)
 if simple_polars:
-    aero_analysis.generate_polars_simple()
+    aero_analysis.generate_polars_simple(dalpha)
 else:
     aero_analysis.generate_polars(
         alpha_min, alpha_max, dalpha, N_crit, turbine_airfoil, viscous

@@ -13,6 +13,20 @@ SOURCES:
 
 
 class bemt:
+    @staticmethod
+    def _polar_alpha_grid(dalpha):
+        if not np.isfinite(dalpha) or dalpha <= 0 or dalpha > 360:
+            raise ValueError('dalpha must be finite and between 0 and 360 degrees')
+
+        n_steps = int(round(360/dalpha))
+        if not np.isclose(n_steps*dalpha, 360, rtol=0, atol=1e-10):
+            n_steps = int(np.floor(360/dalpha))
+
+        alpha = -180 + np.arange(n_steps + 1)*dalpha
+        if np.isclose(alpha[-1], 180, rtol=0, atol=1e-10):
+            alpha[-1] = 180
+        return alpha
+
     def __init__(self, prop, V, Omega, feather, mu, rho, c_sound):
         self.R = prop.R
         self.N_b = prop.N_b
@@ -30,8 +44,8 @@ class bemt:
         self.chord = prop.c
         self.epsilon = 1e-6
 
-    def generate_polars_simple(self):
-        alpha = np.linspace(-180, 180, 361)
+    def generate_polars_simple(self, dalpha=1):
+        alpha = self._polar_alpha_grid(dalpha)
         alpha_rad = np.radians(alpha)
         A_1 = 0.5
         B_1 = 2
@@ -48,6 +62,22 @@ class bemt:
             self, alpha_min, alpha_max, dalpha, N_crit, turbine_airfoil, use_viscous
             ):
         # Usage of [4]
+        self.af_polars = [None]*len(self.r)
+        self.af_polars_corrected = [None]*len(self.r)
+
+        alpha_simple = self._polar_alpha_grid(dalpha)
+        alpha_simple_rad = np.radians(alpha_simple)
+        cl_simple = 0.5*np.sin(2*alpha_simple_rad)
+        cd_simple = 2*np.sin(alpha_simple_rad)**2
+        if turbine_airfoil:
+            alpha_simple = -np.flip(alpha_simple)
+            cd_simple = np.flip(cd_simple)
+            cl_simple = -np.flip(cl_simple)
+        simple_polar = np.column_stack((alpha_simple, cl_simple, cd_simple))
+        self.af_polars_extrap = [
+            simple_polar.copy() for _ in range(len(self.r))
+        ]
+
         airfoil_dir = os.path.join('output', 'airfoils')
 
         if not os.path.exists(airfoil_dir):
@@ -73,23 +103,20 @@ class bemt:
             print(f"xfoil executable not found at {xfoil_exe}")
             return
 
-        self.af_polars = [None]*len(self.r)
-        self.af_polars_corrected = [None]*len(self.r)
-        self.af_polars_extrap = [None]*len(self.r)
-
-        for af_file in airfoil_files:
+        for idx_r in range(len(self.r)):
+            af_name = f"af_{idx_r}"
+            af_file = f"{af_name}.dat"
             af_path = os.path.abspath(os.path.join(airfoil_dir, af_file))
-            af_name = os.path.splitext(af_file)[0]
+            if not os.path.exists(af_path):
+                print(f"No airfoil file found for station {idx_r}; using simple polar.")
+                continue
 
-            # Extract spanwise index from filename
-            # (e.g., af_0.dat -> idx_r = 0)
-            idx_r = int(af_name.split('_')[1])
             Re = int(round(self.Re[idx_r]))
             Mach = self.M[idx_r]
 
             output_file = os.path.abspath(os.path.join(polars_dir, af_name))
+            polar_filename = f"{af_name}.polar"
             af_path_xfoil = af_path.replace('\\', '/')
-            output_file_xfoil = output_file.replace('\\', '/')
 
             # Remove any stale polar file before generation
             polar_path = f"{output_file}.polar"
@@ -111,11 +138,9 @@ N {N_crit}
 PANE
 OPER
 {viscous_block}PACC
-{output_file_xfoil}.polar
+{polar_filename}
 
 ASEQ {alpha_min} {alpha_max} {dalpha}
-
-PACC
 
 QUIT
 """
@@ -128,7 +153,7 @@ QUIT
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     text=True,
-                    cwd=os.path.dirname(xfoil_exe)
+                    cwd=polars_dir
                 )
                 stdout, stderr = process.communicate(input=input_script,
                                                      timeout=60)
@@ -155,11 +180,23 @@ QUIT
                         if header_index is None:
                             raise ValueError('Could not find polar header line')
 
-                        polar_data = np.loadtxt(lines[header_index + 2:])
+                        polar_lines = lines[header_index + 2:]
+                        if not any(line.strip() for line in polar_lines):
+                            raise ValueError('No polar data rows found')
+                        polar_data = np.loadtxt(polar_lines)
                         if polar_data.size == 0:
                             raise ValueError('No polar data rows found')
                         if polar_data.ndim == 1:
                             polar_data = polar_data.reshape(1, -1)
+                        if (polar_data.shape[0] < 2 or
+                                polar_data.shape[1] < 3 or
+                                not np.isfinite(polar_data[:, :3]).all() or
+                                np.any(np.diff(polar_data[:, 0]) <= 0) or
+                                polar_data[0, 0] > 0 or
+                                polar_data[-1, 0] < 0):
+                            raise ValueError(
+                                'Polar data must contain finite, ordered rows spanning 0 degrees'
+                            )
 
                         alpha = polar_data[:, 0]
                         cl = polar_data[:, 1]
@@ -168,19 +205,24 @@ QUIT
                         # Store as structured array with alpha, cl, cd columns
                         polar_array = np.column_stack((alpha, cl, cd))
                         self.af_polars[idx_r] = polar_array
-
                         print(f"  Stored polar data for {af_name}")
-                    except Exception as e:
+                    except (OSError, ValueError, IndexError) as e:
                         print(f"  Error parsing polar file: {e}")
                 else:
                     print(f"[ERROR] No polar file created for {af_file}")
 
             except subprocess.TimeoutExpired:
                 process.kill()
+                process.communicate()
                 print(f"Timeout generating polar for {af_file}")
-            except FileNotFoundError as e:
+            except OSError as e:
                 print(f"Error running xfoil: {e}")
-                return
+                continue
+
+            if self.af_polars[idx_r] is None:
+                print(f"Using simple polar for station {idx_r}.")
+                self.af_polars_extrap[idx_r] = simple_polar.copy()
+                continue
 
             def polar_3d_correction(data_raw):
                 # Implementation of [2]
@@ -221,9 +263,9 @@ QUIT
                      (b + (c/r)**(d/(2*Lambda)*R/r)) - 1)
                     )
                 delta_cl = f_l*(cl_p - cl_raw)
-                delta_cd = f_d*(cd - cd_0)
-                cl_new = cl + delta_cl
-                cd_new = cd + delta_cd
+                delta_cd = f_d*(cd_raw - cd_0)
+                cl_new = cl_raw + delta_cl
+                cd_new = cd_raw + delta_cd
                 corrected_polar_array = (
                     np.column_stack((alpha_raw, cl_new, cd_new))
                     )
@@ -231,7 +273,7 @@ QUIT
 
             def extrapolation_fun(data_raw):
                 # Implementation of [3]
-                alpha = np.linspace(-180, 180, 361)
+                alpha = self._polar_alpha_grid(dalpha)
                 alpha_rad = np.radians(alpha)
                 A_1 = 0.5
                 B_1 = 2
@@ -264,14 +306,31 @@ QUIT
                         (90 > alpha) & (alpha > a_max),
                         (alpha >= a_min) & (alpha <= a_max)
                     ]
+                    sin_alpha = np.sin(alpha_rad)
+                    cl_min_extrap = (
+                        A_1*np.sin(2*alpha_rad) +
+                        np.divide(
+                            A_2_min*np.cos(alpha_rad)**2,
+                            sin_alpha,
+                            out=np.zeros_like(alpha_rad),
+                            where=sin_alpha != 0
+                        )
+                    )
+                    cl_max_extrap = (
+                        A_1*np.sin(2*alpha_rad) +
+                        np.divide(
+                            A_2_max*np.cos(alpha_rad)**2,
+                            sin_alpha,
+                            out=np.zeros_like(alpha_rad),
+                            where=sin_alpha != 0
+                        )
+                    )
 
                     # Choices for cl
                     cl_choices = [
                         A_1*np.sin(2*alpha_rad),
-                        (A_1*np.sin(2*alpha_rad) +
-                         A_2_min*np.cos(alpha_rad)**2/np.sin(alpha_rad)),
-                        (A_1*np.sin(2*alpha_rad) +
-                         A_2_max*np.cos(alpha_rad)**2/np.sin(alpha_rad)),
+                        cl_min_extrap,
+                        cl_max_extrap,
                         np.interp(alpha, alpha_raw, cl_raw)
                     ]
                     cl = np.select(conditions, cl_choices, default=0)
