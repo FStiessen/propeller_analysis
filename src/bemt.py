@@ -44,7 +44,138 @@ class bemt:
         self.chord = prop.c
         self.epsilon = 1e-6
 
-    def generate_polars_simple(self, dalpha=1):
+    def polar_3d_correction(self, data_raw, idx_r):
+        # Implementation of [2]
+        try:
+            alpha_raw = data_raw[:, 0]
+            cl_raw = data_raw[:, 1]
+            cd_raw = data_raw[:, 2]
+        except TypeError:
+            return []
+        cd_0 = np.interp(0, alpha_raw, cd_raw)
+        f = lambda x: np.interp(x, alpha_raw, cl_raw)
+        if f(alpha_raw[0])*f(alpha_raw[-1]) < 0:
+            alpha_0 = brentq(f, alpha_raw[0], alpha_raw[-1])
+        else:
+            alpha_0 = alpha_raw[0]
+        cl_p = 2*np.pi*np.radians(alpha_raw - alpha_0)
+
+        a = 1
+        b = 1
+        d = 1
+        c = self.chord[idx_r]
+        r = self.r[idx_r]
+        Omega = np.abs(self.Omega)
+        R = self.R
+        V_w = np.abs(self.V)
+
+        Lambda = Omega*R/(V_w**2 + (Omega*R)**2)**0.5
+        f_l = (
+            1/(2*np.pi) *
+            (1.6*(c/r)/0.1267 *
+            (a - (c/r)**(d/Lambda*R/r)) /
+            (b + (c/r)**(d/Lambda*R/r)) - 1)
+            )
+        f_d = (
+            1/(2*np.pi) *
+            (1.6*(c/r)/0.1267 *
+            (a - (c/r)**(d/(2*Lambda)*R/r)) /
+            (b + (c/r)**(d/(2*Lambda)*R/r)) - 1)
+            )
+        delta_cl = f_l*(cl_p - cl_raw)
+        delta_cd = f_d*(cd_raw - cd_0)
+        cl_new = cl_raw + delta_cl
+        cd_new = cd_raw + delta_cd
+        corrected_polar_array = (
+            np.column_stack((alpha_raw, cl_new, cd_new))
+            )
+        return corrected_polar_array
+
+    def extrapolation_fun(self, data_raw, dalpha, turbine_airfoil):
+        # Implementation of [3]
+        alpha = self._polar_alpha_grid(dalpha)
+        alpha_rad = np.radians(alpha)
+        A_1 = 0.5
+        B_1 = 2
+        try:
+            alpha_raw = data_raw[:, 0]
+            cl_raw = data_raw[:, 1]
+            cd_raw = data_raw[:, 2]
+            a_min = alpha_raw[0]
+            a_max = alpha_raw[-1]
+            cl_min = cl_raw[0]
+            cl_max = cl_raw[-1]
+            A_2_min = ((cl_min - A_1*np.sin(2*np.radians(a_min))) *
+                    np.sin(np.radians(a_min)) /
+                    np.cos(np.radians(a_min))**2)
+            A_2_max = ((cl_max - A_1*np.sin(2*np.radians(a_max))) *
+                    np.sin(np.radians(a_max)) /
+                    np.cos(np.radians(a_max))**2)
+
+            cd_min = cd_raw[0]
+            cd_max = cd_raw[-1]
+            B_2_min = ((cd_min - B_1*np.sin(np.radians(a_min))**2) /
+                    np.cos(np.radians(a_min)))
+            B_2_max = ((cd_max - B_1*np.sin(np.radians(a_max))**2) /
+                    np.cos(np.radians(a_max)))
+
+            # Shared conditions for cl and cd
+            conditions = [
+                abs(alpha) >= 90,
+                (-90 < alpha) & (alpha < a_min),
+                (90 > alpha) & (alpha > a_max),
+                (alpha >= a_min) & (alpha <= a_max)
+            ]
+            sin_alpha = np.sin(alpha_rad)
+            cl_min_extrap = (
+                A_1*np.sin(2*alpha_rad) +
+                np.divide(
+                    A_2_min*np.cos(alpha_rad)**2,
+                    sin_alpha,
+                    out=np.zeros_like(alpha_rad),
+                    where=sin_alpha != 0
+                )
+            )
+            cl_max_extrap = (
+                A_1*np.sin(2*alpha_rad) +
+                np.divide(
+                    A_2_max*np.cos(alpha_rad)**2,
+                    sin_alpha,
+                    out=np.zeros_like(alpha_rad),
+                    where=sin_alpha != 0
+                )
+            )
+
+            # Choices for cl
+            cl_choices = [
+                A_1*np.sin(2*alpha_rad),
+                cl_min_extrap,
+                cl_max_extrap,
+                np.interp(alpha, alpha_raw, cl_raw)
+            ]
+            cl = np.select(conditions, cl_choices, default=0)
+
+            # Choices for cd
+            cd_choices = [
+                B_1*np.sin(alpha_rad)**2,
+                B_1*np.sin(alpha_rad)**2 + B_2_min*np.cos(alpha_rad),
+                B_1*np.sin(alpha_rad)**2 + B_2_max*np.cos(alpha_rad),
+                np.interp(alpha, alpha_raw, cd_raw)
+            ]
+            cd = np.select(conditions, cd_choices, default=0)
+        except TypeError:
+            cl = A_1*np.sin(2*alpha_rad)
+            cd = B_1*np.sin(alpha_rad)**2
+            print("Error: Polar data is incomplete. Using simple extrapolation.")
+
+        if turbine_airfoil:
+            alpha = -np.flip(alpha)
+            cd = np.flip(cd)
+            cl = -np.flip(cl)
+        extrapolated_polar_array = np.column_stack((alpha, cl, cd))
+        return extrapolated_polar_array
+
+    def generate_polars_simple_2(self, dalpha=1):
         alpha = self._polar_alpha_grid(dalpha)
         alpha_rad = np.radians(alpha)
         A_1 = 0.5
@@ -224,143 +355,30 @@ QUIT
                 self.af_polars_extrap[idx_r] = simple_polar.copy()
                 continue
 
-            def polar_3d_correction(data_raw):
-                # Implementation of [2]
-                try:
-                    alpha_raw = data_raw[:, 0]
-                    cl_raw = data_raw[:, 1]
-                    cd_raw = data_raw[:, 2]
-                except TypeError:
-                    return []
-                cd_0 = np.interp(0, alpha_raw, cd_raw)
-                f = lambda x: np.interp(x, alpha_raw, cl_raw)
-                if f(alpha_raw[0])*f(alpha_raw[-1]) < 0:
-                    alpha_0 = brentq(f, alpha_raw[0], alpha_raw[-1])
-                else:
-                    alpha_0 = alpha_raw[0]
-                cl_p = 2*np.pi*np.radians(alpha_raw - alpha_0)
-
-                a = 1
-                b = 1
-                d = 1
-                c = self.chord[idx_r]
-                r = self.r[idx_r]
-                Omega = np.abs(self.Omega)
-                R = self.R
-                V_w = np.abs(self.V)
-
-                Lambda = Omega*R/(V_w**2 + (Omega*R)**2)**0.5
-                f_l = (
-                    1/(2*np.pi) *
-                    (1.6*(c/r)/0.1267 *
-                     (a - (c/r)**(d/Lambda*R/r)) /
-                     (b + (c/r)**(d/Lambda*R/r)) - 1)
-                    )
-                f_d = (
-                    1/(2*np.pi) *
-                    (1.6*(c/r)/0.1267 *
-                     (a - (c/r)**(d/(2*Lambda)*R/r)) /
-                     (b + (c/r)**(d/(2*Lambda)*R/r)) - 1)
-                    )
-                delta_cl = f_l*(cl_p - cl_raw)
-                delta_cd = f_d*(cd_raw - cd_0)
-                cl_new = cl_raw + delta_cl
-                cd_new = cd_raw + delta_cd
-                corrected_polar_array = (
-                    np.column_stack((alpha_raw, cl_new, cd_new))
-                    )
-                return corrected_polar_array
-
-            def extrapolation_fun(data_raw):
-                # Implementation of [3]
-                alpha = self._polar_alpha_grid(dalpha)
-                alpha_rad = np.radians(alpha)
-                A_1 = 0.5
-                B_1 = 2
-                try:
-                    alpha_raw = data_raw[:, 0]
-                    cl_raw = data_raw[:, 1]
-                    cd_raw = data_raw[:, 2]
-                    a_min = alpha_raw[0]
-                    a_max = alpha_raw[-1]
-                    cl_min = cl_raw[0]
-                    cl_max = cl_raw[-1]
-                    A_2_min = ((cl_min - A_1*np.sin(2*np.radians(a_min))) *
-                               np.sin(np.radians(a_min)) /
-                               np.cos(np.radians(a_min))**2)
-                    A_2_max = ((cl_max - A_1*np.sin(2*np.radians(a_max))) *
-                               np.sin(np.radians(a_max)) /
-                               np.cos(np.radians(a_max))**2)
-
-                    cd_min = cd_raw[0]
-                    cd_max = cd_raw[-1]
-                    B_2_min = ((cd_min - B_1*np.sin(np.radians(a_min))**2) /
-                               np.cos(np.radians(a_min)))
-                    B_2_max = ((cd_max - B_1*np.sin(np.radians(a_max))**2) /
-                               np.cos(np.radians(a_max)))
-
-                    # Shared conditions for cl and cd
-                    conditions = [
-                        abs(alpha) >= 90,
-                        (-90 < alpha) & (alpha < a_min),
-                        (90 > alpha) & (alpha > a_max),
-                        (alpha >= a_min) & (alpha <= a_max)
-                    ]
-                    sin_alpha = np.sin(alpha_rad)
-                    cl_min_extrap = (
-                        A_1*np.sin(2*alpha_rad) +
-                        np.divide(
-                            A_2_min*np.cos(alpha_rad)**2,
-                            sin_alpha,
-                            out=np.zeros_like(alpha_rad),
-                            where=sin_alpha != 0
-                        )
-                    )
-                    cl_max_extrap = (
-                        A_1*np.sin(2*alpha_rad) +
-                        np.divide(
-                            A_2_max*np.cos(alpha_rad)**2,
-                            sin_alpha,
-                            out=np.zeros_like(alpha_rad),
-                            where=sin_alpha != 0
-                        )
-                    )
-
-                    # Choices for cl
-                    cl_choices = [
-                        A_1*np.sin(2*alpha_rad),
-                        cl_min_extrap,
-                        cl_max_extrap,
-                        np.interp(alpha, alpha_raw, cl_raw)
-                    ]
-                    cl = np.select(conditions, cl_choices, default=0)
-
-                    # Choices for cd
-                    cd_choices = [
-                        B_1*np.sin(alpha_rad)**2,
-                        B_1*np.sin(alpha_rad)**2 + B_2_min*np.cos(alpha_rad),
-                        B_1*np.sin(alpha_rad)**2 + B_2_max*np.cos(alpha_rad),
-                        np.interp(alpha, alpha_raw, cd_raw)
-                    ]
-                    cd = np.select(conditions, cd_choices, default=0)
-                except TypeError:
-                    cl = A_1*np.sin(2*alpha_rad)
-                    cd = B_1*np.sin(alpha_rad)**2
-                    print(f"Error: Polar data for {af_file} is incomplete. Using simple extrapolation.")
-
-                if turbine_airfoil:
-                    alpha = -np.flip(alpha)
-                    cd = np.flip(cd)
-                    cl = -np.flip(cl)
-                extrapolated_polar_array = np.column_stack((alpha, cl, cd))
-                return extrapolated_polar_array
-
-            self.af_polars_corrected[idx_r] = polar_3d_correction(
-                self.af_polars[idx_r]
+            self.af_polars_corrected[idx_r] = self.polar_3d_correction(
+                self.af_polars[idx_r], idx_r
                 )
-            self.af_polars_extrap[idx_r] = extrapolation_fun(
-                self.af_polars_corrected[idx_r]
+            self.af_polars_extrap[idx_r] = self.extrapolation_fun(
+                self.af_polars_corrected[idx_r], dalpha, turbine_airfoil
                 )
+
+    def generate_polars_simple(
+                self, alpha_min, alpha_max, C_l_alpha, C_l_0, C_d_0, dalpha, turbine_airfoil):
+        C_l_max = C_l_0 + np.deg2rad(alpha_max)*C_l_alpha
+        C_l_min = C_l_0 + np.deg2rad(alpha_min)*C_l_alpha
+        polar_simple = np.column_stack(
+            ([alpha_min, alpha_max],
+             [C_l_min, C_l_max],
+             [C_d_0, C_d_0])
+            )
+        self.af_polars_corrected = [None]*len(self.r)
+        self.af_polars_extrap = [None]*len(self.r)
+        for idx_r in range(len(self.r)):
+            self.af_polars_corrected[idx_r] = self.polar_3d_correction(
+                polar_simple, idx_r)
+            self.af_polars_corrected[idx_r] = polar_simple
+            self.af_polars_extrap[idx_r] = self.extrapolation_fun(
+                self.af_polars_corrected[idx_r], dalpha, turbine_airfoil)
 
     def method_ning(self):
         # implementation of [1]

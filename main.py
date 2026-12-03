@@ -19,14 +19,19 @@ N_spanwise = 30                         # number of spanwise stations
 N_chordwise = 40                        # number of chordwise elements in XFoil
 # chordwise_interpolation = 'cubic_spline'
 chordwise_interpolation = 'linear'      # type of chordwise airfoil profile interpolation
-simple_polars = False                   # switch to use simple polars instead of XFoil
+simple_polars = True                    # switch to use simple polars instead of XFoil
+C_l_alpha = 5.7
+C_l_0 = 0
+C_d_0 = 0.01
+alpha_min = -8
+alpha_max = 8
 viscous = True                          # switch to use viscous or inviscid polars in XFoil
 
 """ GEOMETRICAL PROPERTIES """
 filename = "ATRT.csv"                   # propeller geometry filename
 R = 0.342                               # (m) propeller radius
 N_b = 4                                 # number of blades
-r_R_0 = 0.064327485                     # dimensionless radius where aerodynamic analysis starts (r/R)
+r_R_0 = 0.04/0.342                      # dimensionless radius where aerodynamic analysis starts (r/R)
 turbine_airfoil = False                 # switch to use turbine airfoil profiles
 enforce_te_thickness = False            # switch to enforce minimum trailing edge thickness
 min_te_thickness = 1e-3                 # (m) minimum trailing edge thickness
@@ -43,15 +48,13 @@ N_crit = 9
 # Tu = 0.10
 # N_crit = -8.43 - 2.4*np.log(Tu)
 # print(f"N_crit: {N_crit:.3f}")
-alpha_min = -4
-alpha_max = 10
 dalpha = 0.5
 
 """ MATERIAL PROPERTIES """
 rho_m = 600                             # (kg/m^3) density of material
 
 """ OPERATIONAL PROPERTIES """
-Omega = 4200/60*2*np.pi                 # (rad/s) angular velocity
+Omega = 70*2*np.pi                      # (rad/s) angular velocity
 V = 5.0                                 # (m/s) inflow velocity at infinity
 feather = 8                             # (degrees) feathering angle
 
@@ -66,7 +69,10 @@ prop.discretise(
     )
 aero_analysis = bemt(prop, V, Omega, feather, mu, rho, c_sound)
 if simple_polars:
-    aero_analysis.generate_polars_simple(dalpha)
+    # aero_analysis.generate_polars_simple(dalpha)
+    aero_analysis.generate_polars_simple(
+        alpha_min, alpha_max, C_l_alpha, C_l_0, C_d_0, dalpha, turbine_airfoil
+        )
 else:
     aero_analysis.generate_polars(
         alpha_min, alpha_max, dalpha, N_crit, turbine_airfoil, viscous
