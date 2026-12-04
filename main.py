@@ -20,9 +20,9 @@ N_chordwise = 40                        # number of chordwise elements in XFoil
 # chordwise_interpolation = 'cubic_spline'
 chordwise_interpolation = 'linear'      # type of chordwise airfoil profile interpolation
 simple_polars = True                    # switch to use simple polars instead of XFoil
-C_l_alpha = 5.7
+C_l_alpha = 6.3
 C_l_0 = 0
-C_d_0 = 0.01
+C_d_0 = 0.025
 alpha_min = -8
 alpha_max = 8
 viscous = True                          # switch to use viscous or inviscid polars in XFoil
@@ -55,8 +55,8 @@ rho_m = 600                             # (kg/m^3) density of material
 
 """ OPERATIONAL PROPERTIES """
 Omega = 70*2*np.pi                      # (rad/s) angular velocity
-V = 5.0                                 # (m/s) inflow velocity at infinity
-feather = 8                             # (degrees) feathering angle
+V = 0.0                                 # (m/s) inflow velocity at infinity
+feather = 10                             # (degrees) feathering angle
 
 """ CALCULATION """
 n = Omega/(2*np.pi)
